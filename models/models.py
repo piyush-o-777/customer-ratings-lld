@@ -49,7 +49,6 @@ class AgentRating:
 
 @dataclass(frozen=False, order=True, kw_only=True)
 class AgentRatingStats: 
-    rating_stats_id = field(default_factory=uuid4)
     _rating_sum: int = 0 
     _rating_count: int = 0 
     agent_id: str
@@ -57,7 +56,6 @@ class AgentRatingStats:
 
     # since we received the record at below time stamp
     def __post_init__(self): 
-        self.rating_stats_id = uuid4()
         self.received_at = utc_now()
 
     @property
