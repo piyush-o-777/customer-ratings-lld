@@ -7,48 +7,30 @@ from copy import copy
 
 from .abstract_agent_repository import AbstractAgentRepository 
 from models.models import Agent
-from concurrency.lockEntry import LockEntry
+from concurrency.lockManager import LockManager
+
+"""
+Prinicples we applied: 
+1. Single Responsiblity Princieplete - this repository has only one and one reason to change 
+2. Depenedency Injection - as we inject he dependcy of Lock Mangaegrwr
+3. DRY (don't repeat yourself) - since we created single LockManager
+"""
 
 class AgentRepository(AbstractAgentRepository): 
 
-    def __init__(self, agents: Optional[List[Agent]] = None):
+    def __init__(self,  lock_manager: LockManager, agents: Optional[List[Agent]] = None):
         super().__init__()
         self._agents: Dict[str, Agent] = {
             agent.agent_id : copy(agent) for agent in agents or []
         } 
-        self._locks = Dict[str, LockEntry] = {}
-        self._gaurd = Lock() 
-
-    @contextmanager
-    def _acquire_lock(self, agent_id: str) -> Iterator[None]: 
-        with self._gaurd:
-            
-            
-            if agent_id not in self._locks:
-                lock = Lock() 
-                entry = LockEntry(lock=lock, reference_count=0)
-                self._locks[agent_id] = entry 
-
-            entry: LockEntry = self._locks[agent_id]
-            entry.reference_count += 1
-
-        # this is crucial for realsing the lockcreted
-        try: 
-            with entry.lock:
-                yield
-        finally: 
-            with self._gaurd: 
-                entry.reference_count -= 1 
-                if entry.reference_count == 0:
-                    del self._locks[agent_id]
-
+        self._lock_manager = lock_manager
 
     def create(self, agent: Agent) -> Agent:
 
         if agent.agent_id is None and agent.agent_id == "":
             raise ValueError("Agent id is invalid!")
 
-        with self._acquire_lock(agent.agent_id):
+        with self._lock_manager.acquire(agent.agent_id):
             if agent.agent_id in self._agents: 
                 raise ValueError("Agent Ids are ")
          
@@ -59,7 +41,7 @@ class AgentRepository(AbstractAgentRepository):
 
     def get(self, agent_id: str) -> Optional[Agent]:
 
-        with self._acquire_lock(agent_id):
+        with self._lock_manager.acquire(agent_id):
 
             if agent_id not in self._agents: 
                 raise KeyError(f"No agent with id = {agent_id} exists")
