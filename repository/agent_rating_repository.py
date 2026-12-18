@@ -7,11 +7,14 @@ from typing import Dict, Iterator, List, Tuple
 from .abstract_agent_rating_repository import AbstractAgentRatingRepository
 from .agent_repository import AgentRepository
 from models.models import AgentRating
-from concurrency.lockEntry import LockEntry
+from concurrency.lockManager import LockManager
 
 class AgentRatingRepository(AbstractAgentRatingRepository):
 
-    def __init__(self, agent_repo: AgentRepository):
+    def __init__(self, lock_manager: LockManager, agent_repo: AgentRepository):
+
+        self._lock_manager = lock_manager
+
         # Composite key: (agent_id, customer_id)
         self._agent_ratings: Dict[
             Tuple[str, str], AgentRating
@@ -22,47 +25,12 @@ class AgentRatingRepository(AbstractAgentRatingRepository):
 
         self._agent_repo = agent_repo
 
-        # Global lock protects shared dictionaries and lock registry
-        self._guard = Lock()
-
-        # Per-agent locks
-        self._locks: Dict[str, LockEntry] = {}
-
-    @contextmanager
-    def _acquire_lock(self, agent_id: str) -> Iterator[None]:
-
-        # Get or create the agent-specific lock
-        with self._guard:
-
-            if agent_id not in self._locks:
-                self._locks[agent_id] = LockEntry(
-                    lock=Lock(),
-                    reference_count=0
-                )
-
-            entry = self._locks[agent_id]
-            entry.reference_count += 1
-
-        try:
-            # Only operations for the same agent are serialized
-            with entry.lock:
-                yield
-
-        finally:
-            # Release the lock reference
-            with self._guard:
-
-                entry.reference_count -= 1
-
-                if entry.reference_count == 0:
-                    del self._locks[agent_id]
-
     def create(self, rating: AgentRating) -> AgentRating:
 
         # Validate that the agent exists
         self._agent_repo.get(rating.agent_id)
 
-        with self._acquire_lock(rating.agent_id):
+        with self._lock_manager.acquire(rating.agent_id):
 
             key = (rating.agent_id, rating.customer_id)
 
@@ -85,7 +53,7 @@ class AgentRatingRepository(AbstractAgentRatingRepository):
 
     def get(self, rating_id: str) -> AgentRating:
 
-        with self._guard:
+        with self._lock_manager.acquire(rating_id):
 
             rating = self._ratings_by_id.get(str(rating_id))
 
@@ -101,7 +69,7 @@ class AgentRatingRepository(AbstractAgentRatingRepository):
         # Validate agent existence
         self._agent_repo.get(agent_id)
 
-        with self._acquire_lock(agent_id):
+        with self._lock_manager.acquire(agent_id):
 
             with self._guard:
 
